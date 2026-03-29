@@ -1,0 +1,5 @@
+--- TEST HEROES ---
+hero1@test.com | Online: true | Loc: 80.320175,16.33947 | Socket: n4tbI9WJ9pHL02pUAAAD
+hero2@test.com | Online: false | Loc: 0,0 | Socket: 
+
+--- NEARBY QUERY RESULTS --- (lng: 80.658209, lat: 16.5090705)
