@@ -2,26 +2,26 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 const verificationSchema = new mongoose.Schema({
-  idType:          { type: String, enum: ['aadhaar','pan','voter_id','passport','driving_license'], default: null },
-  idNumberHash:    { type: String, default: null },
-  idNameAsEntered: { type: String, default: null },
-  dob:             { type: Date, default: null },
-  selfieUrl:       { type: String, default: null },
-  idInHandUrl:     { type: String, default: null },
-  submittedAt:     { type: Date, default: null },
-  consentAt:       { type: Date, default: null },
+  idType:          { type: String, enum: ['aadhaar','pan','voter_id','passport','driving_license'] },
+  idNumberHash:    { type: String },
+  idNameAsEntered: { type: String },
+  dob:             { type: Date },
+  selfieUrl:       { type: String },
+  idInHandUrl:     { type: String },
+  submittedAt:     { type: Date },
+  consentAt:       { type: Date },
   status:          { type: String, enum: ['none','pending','approved','rejected','locked','banned'], default: 'none' },
-  rejectionReason: { type: String, default: null },
+  rejectionReason: { type: String },
   rejectionCount:  { type: Number, default: 0 },
-  reviewedBy:      { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-  reviewedAt:      { type: Date, default: null },
+  reviewedBy:      { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  reviewedAt:      { type: Date },
 }, { _id: false });
 
 const userSchema = new mongoose.Schema({
   name:     { type: String, required: true, trim: true },
   email:    { type: String, required: true, unique: true, lowercase: true },
   password: { type: String, required: true },
-  phone:    { type: String, default: null, sparse: true },
+  phone:    { type: String, sparse: true },
   role:     { type: String, enum: ['user', 'rescuer', 'admin', 'police', 'ambulance'], default: 'user' },
   urgentContact: { type: String, default: '' },
   location: {
