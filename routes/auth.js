@@ -80,14 +80,14 @@ router.get('/me', protect, (req, res) => {
 // POST /api/auth/otp/send
 router.post('/otp/send', protect, async (req, res) => {
   try {
-    const identifier = req.user.phone || req.user._id.toString();
+    const identifier = req.user._id.toString();
     if (!canResend(identifier)) {
       return res.status(429).json({ message: 'Resend limit reached. Try again later.' });
     }
-    await generateOTP(identifier, req.user.email);
-    res.json({ message: 'OTP sent to your email and logged in console', expiresIn: 600 });
+    const otp = await generateOTP(identifier);
+    // Demo mode: return OTP in response so frontend can show it as popup
+    res.json({ message: 'OTP generated', otp, expiresIn: 600 });
   } catch (err) {
-    console.error('OTP send error:', err);
     res.status(500).json({ message: err.message });
   }
 });
@@ -95,7 +95,7 @@ router.post('/otp/send', protect, async (req, res) => {
 // POST /api/auth/otp/verify
 router.post('/otp/verify', protect, async (req, res) => {
   try {
-    const identifier = req.user.phone || req.user._id.toString();
+    const identifier = req.user._id.toString();
     const { otp } = req.body;
     const result = verifyOTP(identifier, otp);
     if (!result.valid) {
@@ -104,9 +104,8 @@ router.post('/otp/verify', protect, async (req, res) => {
       if (result.reason === 'not_found') return res.status(400).json({ message: 'OTP not found. Request a new one.' });
     }
     await User.findByIdAndUpdate(req.user._id, { verificationLevel: 1 });
-    res.json({ message: 'Phone verified ✅', verificationLevel: 1 });
+    res.json({ message: 'Verified ✅', verificationLevel: 1 });
   } catch (err) {
-    console.error('OTP verify error:', err);
     res.status(500).json({ message: err.message });
   }
 });

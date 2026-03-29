@@ -51,28 +51,17 @@ async function _sendEmail(toEmail, otp) {
  * @param {string} identifier - phone or userId (used as store key)
  * @param {string} [toEmail]  - email address to send OTP to
  */
-async function generateOTP(identifier, toEmail) {
+async function generateOTP(identifier) {
   const existing    = otpStore.get(identifier);
   const resendCount = existing ? existing.resendCount + 1 : 0;
 
   const otp       = _generateCode();
-  const expiresAt = Date.now() + 600000; // 10 min
+  const expiresAt = Date.now() + 600000;
 
   otpStore.set(identifier, { otp, expiresAt, resendCount });
+  console.log(`[OTP] ID: ${identifier} | OTP: ${otp}`);
 
-  // Always log to console
-  console.log(`[OTP] ID: ${identifier} | OTP: ${otp} | Expires: ${new Date(expiresAt).toISOString()}`);
-
-  // Send email if address provided
-  if (toEmail) {
-    try {
-      await _sendEmail(toEmail, otp);
-      console.log(`[OTP] Email sent to ${toEmail}`);
-    } catch (err) {
-      console.error(`[OTP] Email failed for ${toEmail}:`, err.message);
-      // Don't throw — OTP still valid via console
-    }
-  }
+  return otp; // returned to frontend for demo popup
 }
 
 /**
