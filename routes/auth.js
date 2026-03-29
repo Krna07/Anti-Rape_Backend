@@ -80,12 +80,12 @@ router.get('/me', protect, (req, res) => {
 // POST /api/auth/otp/send
 router.post('/otp/send', protect, async (req, res) => {
   try {
-    const phone = req.user.phone;
-    if (!canResend(phone)) {
-      return res.status(429).json({ message: 'Resend limit reached. Please try again later.' });
+    const identifier = req.user.phone || req.user._id.toString();
+    if (!canResend(identifier)) {
+      return res.status(429).json({ message: 'Resend limit reached. Try again later.' });
     }
-    await generateOTP(phone);
-    res.json({ message: 'OTP sent', expiresIn: 600 });
+    await generateOTP(identifier, req.user.email);
+    res.json({ message: 'OTP sent to your email and logged in console', expiresIn: 600 });
   } catch (err) {
     console.error('OTP send error:', err);
     res.status(500).json({ message: err.message });
@@ -95,16 +95,16 @@ router.post('/otp/send', protect, async (req, res) => {
 // POST /api/auth/otp/verify
 router.post('/otp/verify', protect, async (req, res) => {
   try {
-    const phone = req.user.phone;
+    const identifier = req.user.phone || req.user._id.toString();
     const { otp } = req.body;
-    const result = verifyOTP(phone, otp);
+    const result = verifyOTP(identifier, otp);
     if (!result.valid) {
-      if (result.reason === 'expired') return res.status(400).json({ message: 'OTP expired' });
-      if (result.reason === 'incorrect') return res.status(400).json({ message: 'Incorrect OTP. Please try again.' });
-      if (result.reason === 'not_found') return res.status(400).json({ message: 'OTP not found. Please request a new one.' });
+      if (result.reason === 'expired')   return res.status(400).json({ message: 'OTP expired' });
+      if (result.reason === 'incorrect') return res.status(400).json({ message: 'Incorrect OTP' });
+      if (result.reason === 'not_found') return res.status(400).json({ message: 'OTP not found. Request a new one.' });
     }
     await User.findByIdAndUpdate(req.user._id, { verificationLevel: 1 });
-    res.json({ message: 'Phone verified', verificationLevel: 1 });
+    res.json({ message: 'Phone verified ✅', verificationLevel: 1 });
   } catch (err) {
     console.error('OTP verify error:', err);
     res.status(500).json({ message: err.message });

@@ -1,146 +1,99 @@
 /**
  * OTP Service
- * In-memory OTP store with 10-minute TTL and resend rate limiting.
- * Sends via MSG91 if MSG91_API_KEY env var is set, otherwise logs to console.
+ * - Always logs OTP to console (for dev/testing)
+ * - Sends OTP via Gmail (Nodemailer) if user has email
+ * - In-memory store with 10-min TTL and resend rate limiting
  */
 
-const https = require('https');
+const nodemailer = require('nodemailer');
 
-// Map<phone: string, { otp: string, expiresAt: number, resendCount: number }>
+// ── Gmail transporter ─────────────────────────────────────────────────────────
+const transporter = nodemailer.createTransport({
+  service: 'gmail',
+  auth: {
+    user: 'taskflow2410@gmail.com',
+    pass: 'vzrdldimmkodxwvj'   // App password (spaces removed)
+  }
+});
+
+// ── In-memory OTP store ───────────────────────────────────────────────────────
+// Map<identifier, { otp, expiresAt, resendCount }>
 const otpStore = new Map();
 
-/**
- * Generate a 6-digit OTP string (zero-padded).
- */
 function _generateCode() {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
-/**
- * Send OTP via MSG91 HTTP API.
- * @param {string} phone - E.164 phone number (e.g. "+919876543210")
- * @param {string} otp
- * @returns {Promise<void>}
- */
-function _sendViaMSG91(phone, otp) {
-  return new Promise((resolve, reject) => {
-    // Strip leading '+' for MSG91
-    const mobile = phone.replace(/^\+/, '');
-    const apiKey = process.env.MSG91_API_KEY;
-    const senderId = process.env.MSG91_SENDER_ID || 'ANTIRR';
-    const templateId = process.env.MSG91_TEMPLATE_ID || '';
-
-    const payload = JSON.stringify({
-      template_id: templateId,
-      mobile,
-      authkey: apiKey,
-      otp,
-    });
-
-    const options = {
-      hostname: 'api.msg91.com',
-      path: '/api/v5/otp',
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload),
-        authkey: apiKey,
-      },
-    };
-
-    const req = https.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve();
-        } else {
-          reject(new Error(`MSG91 error ${res.statusCode}: ${data}`));
-        }
-      });
-    });
-
-    req.on('error', reject);
-    req.write(payload);
-    req.end();
+async function _sendEmail(toEmail, otp) {
+  await transporter.sendMail({
+    from:    '"Anti-R Emergency Network" <taskflow2410@gmail.com>',
+    to:      toEmail,
+    subject: '🚨 Your Anti-R OTP Code',
+    html: `
+      <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:32px;background:#0d1117;color:#e6edf3;border-radius:12px">
+        <h2 style="color:#e53e3e;margin-bottom:8px">ANTI-R</h2>
+        <p style="color:#8b949e;font-size:14px;margin-bottom:24px">Emergency Response Network</p>
+        <p style="font-size:15px;margin-bottom:16px">Your phone verification OTP is:</p>
+        <div style="background:#1c2333;border:1px solid #30363d;border-radius:10px;padding:24px;text-align:center;margin-bottom:24px">
+          <span style="font-size:40px;font-weight:900;letter-spacing:12px;color:#38a169">${otp}</span>
+        </div>
+        <p style="color:#8b949e;font-size:13px">Valid for <strong style="color:#e6edf3">10 minutes</strong>. Do not share this with anyone.</p>
+        <p style="color:#8b949e;font-size:12px;margin-top:16px">If you didn't request this, ignore this email.</p>
+      </div>
+    `
   });
 }
 
 /**
- * Generate and store an OTP for the given phone number.
- * - Resets resendCount to 0 on first send.
- * - Increments resendCount on subsequent calls.
- * - Sends via MSG91 if MSG91_API_KEY is set, otherwise logs to console.
+ * Generate and store OTP.
+ * Always logs to console. Sends email if toEmail provided.
  *
- * @param {string} phone - E.164 phone number
- * @returns {Promise<void>}
+ * @param {string} identifier - phone or userId (used as store key)
+ * @param {string} [toEmail]  - email address to send OTP to
  */
-async function generateOTP(phone) {
-  const existing = otpStore.get(phone);
+async function generateOTP(identifier, toEmail) {
+  const existing    = otpStore.get(identifier);
   const resendCount = existing ? existing.resendCount + 1 : 0;
 
-  const otp = _generateCode();
-  const expiresAt = Date.now() + 600000; // 10 minutes
+  const otp       = _generateCode();
+  const expiresAt = Date.now() + 600000; // 10 min
 
-  otpStore.set(phone, { otp, expiresAt, resendCount });
+  otpStore.set(identifier, { otp, expiresAt, resendCount });
 
-  if (process.env.MSG91_API_KEY) {
-    await _sendViaMSG91(phone, otp);
-  } else {
-    console.log(`[OTP] Phone: ${phone} | OTP: ${otp} | Expires: ${new Date(expiresAt).toISOString()}`);
+  // Always log to console
+  console.log(`[OTP] ID: ${identifier} | OTP: ${otp} | Expires: ${new Date(expiresAt).toISOString()}`);
+
+  // Send email if address provided
+  if (toEmail) {
+    try {
+      await _sendEmail(toEmail, otp);
+      console.log(`[OTP] Email sent to ${toEmail}`);
+    } catch (err) {
+      console.error(`[OTP] Email failed for ${toEmail}:`, err.message);
+      // Don't throw — OTP still valid via console
+    }
   }
 }
 
 /**
- * Verify an OTP for the given phone number.
- *
- * @param {string} phone
+ * Verify OTP.
+ * @param {string} identifier
  * @param {string} code
  * @returns {{ valid: boolean, reason?: string }}
  */
-function verifyOTP(phone, code) {
-  const record = otpStore.get(phone);
-
-  if (!record) {
-    return { valid: false, reason: 'not_found' };
-  }
-
-  if (Date.now() > record.expiresAt) {
-    return { valid: false, reason: 'expired' };
-  }
-
-  if (record.otp !== String(code)) {
-    return { valid: false, reason: 'incorrect' };
-  }
-
-  // Valid — remove from store to prevent replay
-  otpStore.delete(phone);
+function verifyOTP(identifier, code) {
+  const record = otpStore.get(identifier);
+  if (!record)                        return { valid: false, reason: 'not_found' };
+  if (Date.now() > record.expiresAt)  return { valid: false, reason: 'expired' };
+  if (record.otp !== String(code))    return { valid: false, reason: 'incorrect' };
+  otpStore.delete(identifier);
   return { valid: true };
 }
 
-/**
- * Check whether a resend is allowed for the given phone.
- * Returns true if resendCount < 3.
- *
- * @param {string} phone
- * @returns {boolean}
- */
-function canResend(phone) {
-  const record = otpStore.get(phone);
-  if (!record) return true; // first send is always allowed
+function canResend(identifier) {
+  const record = otpStore.get(identifier);
+  if (!record) return true;
   return record.resendCount < 3;
 }
 
-/**
- * Increment the resend counter for the given phone.
- *
- * @param {string} phone
- */
-function incrementResend(phone) {
-  const record = otpStore.get(phone);
-  if (record) {
-    record.resendCount += 1;
-  }
-}
-
-module.exports = { generateOTP, verifyOTP, canResend, incrementResend };
+module.exports = { generateOTP, verifyOTP, canResend };
